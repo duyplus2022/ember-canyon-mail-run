@@ -1,0 +1,7 @@
+# Ember Canyon Mail Run — local build output and transcript bundles stay out of git.
+out/
+node_modules/
+transcripts.tar.gz
+*.log
+.DS_Store
+*.tar.gz
