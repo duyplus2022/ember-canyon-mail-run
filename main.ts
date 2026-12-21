@@ -1,9 +1,7 @@
-// Ember Canyon Mail Run — entry program (Node 22, standard library only).
-// Hands the game in: copies game/ and screenshots/ from beside this file to /output
-// (MAKEFUN_OUTPUT_DIR outside the grader) and writes /output/dossier.json with the vendored
-// make.fun library. When the dossier would refuse the entry, this prints a readable report
-// naming every cap it breaks instead of a bare failure. The copy is byte-for-byte and the
-// dossier is the library's own output, so two runs write identical bytes.
+// Ember Canyon Mail Run (3D WebGL Edition) — deterministic entry program (Node 22, stdlib only).
+// Copies static game/ (Three.js 3D flight sim) and real gameplay screenshots/ to /output
+// (MAKEFUN_OUTPUT_DIR locally) and writes /output/dossier.json via vendor/makefun-game.ts.
+// Byte-identical across repeated runs with explicit refusal diagnostics when any cap is exceeded.
 //
 // Run locally:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 

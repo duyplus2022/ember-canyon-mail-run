@@ -4,18 +4,52 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ember Canyon Mail Run</title>
-<meta name="description" content="Fly a vintage biplane mail run through a winding river canyon: thread the gold rings, scoop parcels and fuel, dodge the pillars, and land gently on the strip at each leg's end.">
+<meta name="description" content="Pilot a vintage 3D biplane mail courier through stratified red-rock river canyons: chase and illuminated cockpit views, thermal updrafts, crosswinds, brass delivery rings, mail drops, and PAPI mesa runway landings.">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #141021; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
-  #game:focus { outline: none; }
-  /* Read aloud, never shown: the status line screen readers announce. */
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #17121e;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #f7eedd;
+    user-select: none;
+  }
+  #stage {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #webgl-canvas, #hud-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #webgl-canvas { z-index: 1; }
+  #hud-canvas { z-index: 2; touch-action: none; cursor: crosshair; }
+  #hud-canvas:focus { outline: none; }
+  #status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 </style>
 </head>
 <body>
-<canvas id="game" tabindex="0" aria-label="Ember Canyon Mail Run: steer the biplane with arrow keys, WASD or the mouse; thread gold rings, collect mail parcels and fuel, avoid rock pillars, and land on the runway strip at the end of each leg"></canvas>
+<main id="stage">
+  <canvas id="webgl-canvas" aria-hidden="true"></canvas>
+  <canvas id="hud-canvas" tabindex="0" aria-label="Ember Canyon Mail Run 3D Flight Simulator: steer with WASD, arrow keys or mouse yoke, adjust throttle with Shift and Ctrl, toggle flaps with F, switch chase and illuminated cockpit views with C, and land on the canyon mesa runway"></canvas>
+</main>
 <p id="status" role="status" aria-live="polite"></p>
+<script src="./vendor/three.min.js"></script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

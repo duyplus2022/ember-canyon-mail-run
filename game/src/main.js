@@ -1,202 +1,211 @@
-// Ember Canyon Mail Run — boot and the one loop: input is read every frame, the world
-// advances in fixed 1/60 s steps (several in a slow frame, none in a fast one), and the
-// renderer paints what is there. The game moves between five screens: title, play, paused,
-// leg complete and flight over. Events from the world drive the sound, the score popups and
-// the screen-reader announcements.
-//
-// ?seed=N fixes the canyon. ?shot=start|play|land|end (with &seed=N) stages that scene
-// instead of running the loop, paints it twice and sets window.__shotReady for a screenshot.
+// Ember Canyon Mail Run (3D WebGL Edition) — Application Bootstrapper & Main Frame Loop.
+// Connects Three.js renderer, canyon world, 3D biplane & cockpit rig, deterministic physics,
+// keyboard/mouse yoke input, aviation HUD, Web Audio soundscape, and staged screenshot director.
 
-import { BEST_KEY, STEP } from './config.js';
-import { createRandom } from './random.js';
-import {
-  createWorld, EVENT_FUEL, EVENT_HIT, EVENT_LAND, EVENT_LEGDONE, EVENT_MISS, EVENT_OVER,
-  EVENT_PARCEL, EVENT_RING, PHASE_LANDED, PHASE_OVER, PHASE_TAKEOFF,
-} from './world.js';
-import { ACTION_CONFIRM, ACTION_MUTE, ACTION_PAUSE, createInput } from './input.js';
-import { createRenderer, SCREEN_LEG, SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { stageShot } from './shots.js';
-import { createAudio } from './audio.js';
+import { STEP, BEST_KEY, CAMERA_MODES, FLAP_SETTINGS, MISSIONS } from './config.js';
+import { seedFromQuery } from './random.js';
+import { createFlightState, startSortie, stepFlight, addCallout } from './physics.js';
+import { buildCanyonWorld } from './canyon.js';
+import { buildAircraftRig } from './aircraft.js';
+import { createFlightHud } from './hud.js';
+import { createFlightAudio } from './audio.js';
+import { createInputController } from './input.js';
+import { shotFromQuery, prepareStagedShot } from './shots.js';
 
-/** The longest frame the loop catches up on; a longer stall (a hidden tab) is dropped, not replayed. */
-const MAX_FRAME = 0.25;
+const THREE = window.THREE;
+const webglCanvas = document.getElementById('webgl-canvas');
+const hudCanvas = document.getElementById('hud-canvas');
+const statusEl = document.getElementById('status');
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
-
-const canvas = document.getElementById('game');
-const status = document.getElementById('status');
-const world = createWorld(createRandom(seed));
-const renderer = createRenderer(canvas);
-const audio = createAudio();
-
-function readBest() {
+function loadBestScore() {
   try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+    return Math.max(0, Number.parseInt(window.localStorage.getItem(BEST_KEY) || '0', 10) || 0);
   } catch {
     return 0;
   }
 }
 
-function saveBest(value) {
+function saveBestScore(score) {
   try {
-    window.localStorage.setItem(BEST_KEY, String(value));
+    window.localStorage.setItem(BEST_KEY, String(Math.max(0, Math.round(score))));
   } catch {
-    // Storage can be off (private windows): the best score then lasts this visit only.
+    // Storage unavailable in restricted browser context
   }
 }
 
-function runShot(name) {
-  const scene = stageShot(name, world);
-  let painted = 0;
-  function paint() {
-    renderer.draw(world.state, scene.screen, scene.best, world.nextTarget(), world, 0);
-    painted += 1;
-    if (painted < 2) requestAnimationFrame(paint);
-    else window.__shotReady = true;
-  }
-  requestAnimationFrame(paint);
+const renderer = new THREE.WebGLRenderer({
+  canvas: webglCanvas,
+  antialias: true,
+  alpha: false,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: true,
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.25, 3200);
+
+function resize() {
+  const w = window.innerWidth || 1280;
+  const h = window.innerHeight || 720;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(1, h);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+const baseSeed = seedFromQuery(window.location.search);
+const stagedShot = shotFromQuery(window.location.search);
+let bestScore = loadBestScore();
+let paused = false;
+
+let state = stagedShot
+  ? prepareStagedShot(stagedShot, baseSeed)
+  : createFlightState(0, baseSeed, bestScore, false);
+
+let world = buildCanyonWorld(THREE, scene, state);
+const aircraft = buildAircraftRig(THREE, scene);
+const hud = createFlightHud(hudCanvas);
+const audio = createFlightAudio();
+
+function rebuildMission(missionIdx, startImmediately) {
+  world.dispose();
+  state = createFlightState(missionIdx, baseSeed, bestScore, state.freeFlight);
+  if (startImmediately) startSortie(state);
+  world = buildCanyonWorld(THREE, scene, state);
+  aircraft.resetTrails(state.x, state.y, -state.s);
+  paused = false;
+  announce(`${state.mission.code} ${state.mission.name} ready.`);
 }
 
-function runGame() {
-  const input = createInput(canvas);
-  let screen = SCREEN_TITLE;
-  let best = readBest();
-  let accumulator = 0;
-  let last = performance.now();
-  let warnedFuel = false;
+function announce(msg) {
+  if (statusEl) statusEl.textContent = msg;
+}
 
-  function announce(message) {
-    status.textContent = message;
-  }
-
-  function startFlight() {
-    world.reset();
-    accumulator = 0;
-    warnedFuel = false;
-    screen = SCREEN_PLAY;
+const input = createInputController(hudCanvas, {
+  onCycleCamera() {
+    const idx = (CAMERA_MODES.indexOf(state.cameraMode) + 1) % CAMERA_MODES.length;
+    state.cameraMode = CAMERA_MODES[idx];
+    addCallout(state, `CAMERA: ${state.cameraMode.toUpperCase()}`, '#9dd8ff', 1.4);
+  },
+  onCycleFlaps() {
+    state.flapIndex = (state.flapIndex + 1) % FLAP_SETTINGS.length;
+    addCallout(state, `FLAPS SET: ${FLAP_SETTINGS[state.flapIndex].label}`, '#ffd27a', 1.4);
+  },
+  onToggleMute() {
+    const muted = audio.toggleMute();
+    addCallout(state, muted ? 'AUDIO MUTED' : 'AUDIO ACTIVE', '#d4c3a3', 1.2);
+  },
+  onToggleMouseYoke(enabled) {
+    addCallout(state, enabled ? 'MOUSE YOKE: ON' : 'MOUSE YOKE: OFF', '#9dd8ff', 1.4);
+  },
+  onTogglePause() {
+    if (state.phase === 'fly' || state.phase === 'approach' || state.phase === 'takeoff') {
+      paused = !paused;
+    }
+  },
+  onRestart() {
     audio.unlock();
-    audio.click();
-    announce('Taking off. Leg 1: thread the gold rings, then land on the strip.');
-  }
+    rebuildMission(state.missionIndex, true);
+  },
+  onConfirm() {
+    audio.unlock();
+    if (state.phase === 'title') {
+      startSortie(state);
+      aircraft.resetTrails(state.x, state.y, -state.s);
+    } else if (state.phase === 'landed') {
+      const nextIdx = (state.missionIndex + 1) % MISSIONS.length;
+      rebuildMission(nextIdx, true);
+    } else if (state.phase === 'over') {
+      rebuildMission(state.missionIndex, true);
+    }
+  },
+  onSelectMission(idx) {
+    audio.unlock();
+    rebuildMission(idx, state.phase !== 'title');
+  },
+  onToggleFreeFlight() {
+    state.freeFlight = !state.freeFlight;
+    addCallout(state, state.freeFlight ? 'MODE: FREE FLIGHT' : 'MODE: MAIL CAMPAIGN', '#ffd27a', 1.6);
+  },
+  onPointerClick(clientX, clientY) {
+    audio.unlock();
+    const hit = hud.hitTest(clientX, clientY);
+    if (!hit) return;
+    if (hit.action === 'mission') {
+      rebuildMission(hit.value, false);
+    } else if (hit.action === 'start') {
+      startSortie(state);
+      aircraft.resetTrails(state.x, state.y, -state.s);
+    } else if (hit.action === 'next') {
+      const nextIdx = (state.missionIndex + 1) % MISSIONS.length;
+      rebuildMission(nextIdx, true);
+    } else if (hit.action === 'restart') {
+      rebuildMission(state.missionIndex, true);
+    }
+  },
+});
 
-  function endFlight() {
-    screen = SCREEN_OVER;
-    if (world.state.score > best) {
-      best = world.state.score;
-      saveBest(best);
-    }
-    audio.over();
-    announce(`Flight over. ${world.state.overReason} Score ${world.state.score}. Best ${best}.`);
+if (stagedShot) {
+  // Warm up trails, tire smoke & camera placement deterministically for clean screenshot capture
+  aircraft.resetTrails(state.x, state.y, -state.s, state.roll, state.pitch, state.yaw);
+  if (stagedShot === 'landing') {
+    aircraft.emitTireSmoke(state.x, state.y, -state.s);
+    aircraft.emitTireSmoke(state.x, state.y, -state.s + 3.5);
   }
+  for (let i = 0; i < 16; i++) {
+    world.update(state, STEP);
+    aircraft.update(state, STEP, camera);
+  }
+  function renderShotFrame() {
+    if (stagedShot === 'landing') {
+      camera.position.set(state.x - 12.5, state.y + 4.9, -state.s + 17.5);
+      camera.lookAt(state.x + 11.5, state.y + 1.8, -state.s - 22);
+    }
+    renderer.render(scene, camera);
+    hud.render(state, camera, { mouseYoke: false }, false, false);
+    window.requestAnimationFrame(renderShotFrame);
+  }
+  renderShotFrame();
+} else {
+  // Interactive 60Hz fixed-timestep simulation loop
+  let accumulator = 0;
+  let lastTs = performance.now();
 
-  function handleEvents(events) {
-    const state = world.state;
-    if (events & EVENT_RING) {
-      audio.ring(state.combo);
-      renderer.notify(`+${100 + 25 * (state.combo - 1)} RING`, '#ffd98a');
-      announce(`Ring threaded. Combo ${state.combo}. Score ${state.score}.`);
-    }
-    if (events & EVENT_PARCEL) {
-      audio.parcel();
-      renderer.notify('+150 MAIL', '#ffe9a8');
-      announce(`Mail parcel aboard. Parcels ${state.parcels}.`);
-    }
-    if (events & EVENT_FUEL) {
-      audio.fuel();
-      renderer.notify('FUEL +45', '#ffb454');
-      warnedFuel = false;
-    }
-    if (events & EVENT_MISS) audio.miss();
-    if (events & EVENT_HIT) {
-      audio.hit();
-      announce(`Hit. Hull ${Math.max(0, Math.round(state.plane.hull))}.`);
-    }
-    if (events & EVENT_LAND) {
-      audio.land(state.landingGrade);
-      announce(`${state.landingGrade} landing. Bonus ${state.landingBonus}.`);
-    }
-    if (events & EVENT_LEGDONE) {
-      screen = SCREEN_LEG;
-      if (state.score > best) {
-        best = state.score;
-        saveBest(best);
-      }
-      announce(`Leg ${state.leg} complete. Score ${state.score}. Press Enter for the next leg.`);
-    }
-    if (events & EVENT_OVER) endFlight();
-  }
-
-  function handleActions() {
-    const actions = input.takeActions();
-    if (actions & ACTION_MUTE) {
-      const muted = audio.toggleMute();
-      announce(muted ? 'Sound off.' : 'Sound on.');
-    }
-    if (actions & ACTION_CONFIRM) audio.unlock();
-    if (actions & ACTION_CONFIRM && (screen === SCREEN_TITLE || screen === SCREEN_OVER)) startFlight();
-    else if (actions & ACTION_CONFIRM && screen === SCREEN_LEG) {
-      world.nextLeg();
-      warnedFuel = false;
-      screen = SCREEN_PLAY;
-      audio.click();
-      announce(`Leg ${world.state.leg}. Taking off.`);
-    } else if (actions & ACTION_PAUSE && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    } else if (actions & (ACTION_PAUSE | ACTION_CONFIRM) && screen === SCREEN_PAUSED) {
-      screen = SCREEN_PLAY;
-      announce('Playing.');
-    }
-  }
-
-  function step() {
-    if (screen === SCREEN_TITLE) {
-      world.step(STEP, { x: 0, y: 0, boost: false, brake: false }, true);
-      return;
-    }
-    const events = world.step(STEP, input.read(), false);
-    handleEvents(events);
-    if (!warnedFuel && world.state.plane.fuel < 18 && world.state.phase !== PHASE_TAKEOFF) {
-      warnedFuel = true;
-      audio.warn();
-      announce('Fuel low. Find a red fuel can.');
-    }
-  }
+  // Place title flyby directly into the scenic canyon corridor
+  state.s = 360;
+  state.y = 42;
+  state.onGround = false;
+  aircraft.resetTrails(state.x, state.y, -state.s);
 
   function frame(now) {
-    requestAnimationFrame(frame);
-    const dt = Math.min((now - last) / 1000, MAX_FRAME);
-    accumulator += dt;
-    last = now;
-    handleActions();
-    if (screen === SCREEN_TITLE || screen === SCREEN_PLAY) {
-      while (accumulator >= STEP && (screen === SCREEN_TITLE || screen === SCREEN_PLAY)) {
-        step();
+    const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+    lastTs = now;
+    const sampledInput = input.sample();
+
+    if (!paused) {
+      accumulator += dt;
+      while (accumulator >= STEP) {
+        stepFlight(state, sampledInput, STEP);
+        if (state.bestScore > bestScore) {
+          bestScore = state.bestScore;
+          saveBestScore(bestScore);
+        }
         accumulator -= STEP;
       }
-    } else {
-      accumulator = 0;
+      world.update(state, dt);
+      aircraft.update(state, dt, camera);
+      audio.update(state);
     }
-    const state = world.state;
-    const flying = screen === SCREEN_PLAY && state.phase !== PHASE_OVER && state.phase !== PHASE_LANDED;
-    audio.update(state.plane.speed, input.read().boost, flying);
-    renderer.draw(state, screen, best, world.nextTarget(), world, dt);
+
+    renderer.render(scene, camera);
+    hud.render(state, camera, sampledInput, paused, audio.isMuted());
+    window.requestAnimationFrame(frame);
   }
 
-  // Leaving the tab pauses a running flight rather than letting the canyon fly itself.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden && screen === SCREEN_PLAY) {
-      screen = SCREEN_PAUSED;
-      announce('Paused.');
-    }
-  });
-
-  announce('Ember Canyon Mail Run. Press Enter or click to take off.');
-  requestAnimationFrame(frame);
+  window.requestAnimationFrame(frame);
 }
-
-if (shot) runShot(shot);
-else runGame();

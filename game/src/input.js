@@ -1,94 +1,134 @@
-// Ember Canyon Mail Run — keyboard, mouse and touch input. Held keys and the pointer give a
-// two-axis steering vector; one-shot presses (confirm, pause, mute) are queued as bit flags
-// and taken once by the loop, so a press between two frames is never lost or counted twice.
-// Space is both brake (held) and confirm (tapped on a menu): the loop reads the flags first,
-// so a tap on the title screen starts the flight instead of braking into it.
+// Unified Keyboard + Smooth Mouse Yoke + Wheel Throttle + Touch input controller.
+// Keyboard input cleanly takes precedence whenever pressed so mouse never fights the pilot.
 
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
-export const ACTION_MUTE = 4;
+import { clamp } from './random.js';
 
-const LEFT = new Set(['ArrowLeft', 'KeyA']);
-const RIGHT = new Set(['ArrowRight', 'KeyD']);
-const UP = new Set(['ArrowUp', 'KeyW']);
-const DOWN = new Set(['ArrowDown', 'KeyS']);
-const CONFIRM = new Set(['Enter', 'Space']);
-const PAUSE = new Set(['KeyP', 'Escape']);
-
-export function createInput(target) {
-  const held = { left: false, right: false, up: false, down: false, boost: false, brake: false };
-  let actions = 0;
-  let pointerX = 0;
-  let pointerY = 0;
+export function createInputController(canvas, callbacks) {
+  const keys = new Set();
+  let mouseYokeEnabled = false;
   let pointerActive = false;
-  let pointerSeenAt = 0;
+  let pointerX = 0; // normalized -1..1
+  let pointerY = 0; // normalized -1..1
+  let wheelImpulse = 0;
 
-  window.addEventListener('keydown', (event) => {
-    if (LEFT.has(event.code)) held.left = true;
-    else if (RIGHT.has(event.code)) held.right = true;
-    else if (UP.has(event.code)) held.up = true;
-    else if (DOWN.has(event.code)) held.down = true;
-    else if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') held.boost = true;
-    else if (event.code === 'Space') held.brake = true;
-    else if (CONFIRM.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_CONFIRM;
-    } else if (PAUSE.has(event.code)) {
-      if (!event.repeat) actions |= ACTION_PAUSE;
-    } else if (event.code === 'KeyM') {
-      if (!event.repeat) actions |= ACTION_MUTE;
-    } else return;
-    event.preventDefault();
-  });
-  window.addEventListener('keyup', (event) => {
-    if (LEFT.has(event.code)) held.left = false;
-    else if (RIGHT.has(event.code)) held.right = false;
-    else if (UP.has(event.code)) held.up = false;
-    else if (DOWN.has(event.code)) held.down = false;
-    else if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') held.boost = false;
-    else if (event.code === 'Space') held.brake = false;
-  });
-  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
-  window.addEventListener('blur', () => {
-    held.left = held.right = held.up = held.down = held.boost = held.brake = false;
-    pointerActive = false;
-  });
-
-  function setPointer(event) {
-    const rect = target.getBoundingClientRect();
-    pointerX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    pointerY = ((event.clientY - rect.top) / rect.height) * 2 - 1;
-    pointerActive = true;
-    pointerSeenAt = performance.now();
+  function onKeyDown(ev) {
+    const code = ev.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+      ev.preventDefault();
+    }
+    if (!keys.has(code)) {
+      if (code === 'KeyC') callbacks.onCycleCamera?.();
+      else if (code === 'KeyF') callbacks.onCycleFlaps?.();
+      else if (code === 'KeyM') callbacks.onToggleMute?.();
+      else if (code === 'KeyY') {
+        mouseYokeEnabled = !mouseYokeEnabled;
+        callbacks.onToggleMouseYoke?.(mouseYokeEnabled);
+      } else if (code === 'KeyP') callbacks.onTogglePause?.();
+      else if (code === 'KeyR') callbacks.onRestart?.();
+      else if (code === 'Enter') callbacks.onConfirm?.();
+      else if (code === 'Digit1') callbacks.onSelectMission?.(0);
+      else if (code === 'Digit2') callbacks.onSelectMission?.(1);
+      else if (code === 'Digit3') callbacks.onSelectMission?.(2);
+      else if (code === 'Digit4') callbacks.onSelectMission?.(3);
+      else if (code === 'KeyV') callbacks.onToggleFreeFlight?.();
+    }
+    keys.add(code);
   }
-  target.addEventListener('pointermove', setPointer);
-  target.addEventListener('pointerdown', (event) => {
-    setPointer(event);
-    actions |= ACTION_CONFIRM;
-  });
-  // Touch drag steers the same way; lifting the finger hands control back to the keys.
-  target.addEventListener('pointerup', (event) => {
-    if (event.pointerType === 'touch') pointerActive = false;
-  });
+
+  function onKeyUp(ev) {
+    keys.delete(ev.code);
+  }
+
+  function updatePointer(ev) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    pointerX = clamp(((ev.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+    pointerY = clamp(((ev.clientY - rect.top) / rect.height) * 2 - 1, -1, 1);
+  }
+
+  function onPointerDown(ev) {
+    canvas.focus();
+    pointerActive = true;
+    updatePointer(ev);
+    callbacks.onPointerClick?.(ev.clientX, ev.clientY);
+  }
+
+  function onPointerMove(ev) {
+    updatePointer(ev);
+  }
+
+  function onPointerUp() {
+    pointerActive = false;
+  }
+
+  function onWheel(ev) {
+    ev.preventDefault();
+    wheelImpulse += ev.deltaY < 0 ? 0.85 : -0.85;
+  }
+
+  function onBlur() {
+    keys.clear();
+    pointerActive = false;
+  }
+
+  window.addEventListener('keydown', onKeyDown, { passive: false });
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+
+  function sample() {
+    // Pitch: W / Up = pitch down or arcade climb? Classic flight arcade-sim:
+    // Up / W climbs intuitively on web browsers unless inverted; let's keep W/Up = climb (+1)
+    // and S/Down = dive (-1) matching the original Ember Canyon Mail Run controls!
+    let pitch = 0;
+    if (keys.has('ArrowUp') || keys.has('KeyW')) pitch += 1;
+    if (keys.has('ArrowDown') || keys.has('KeyS')) pitch -= 1;
+
+    let roll = 0;
+    if (keys.has('ArrowRight') || keys.has('KeyD')) roll += 1;
+    if (keys.has('ArrowLeft') || keys.has('KeyA')) roll -= 1;
+
+    let yaw = 0;
+    if (keys.has('KeyE')) yaw += 1;
+    if (keys.has('KeyQ')) yaw -= 1;
+
+    let throttleDelta = 0;
+    if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('Equal')) throttleDelta += 1;
+    if (keys.has('ControlLeft') || keys.has('ControlRight') || keys.has('Minus')) throttleDelta -= 1;
+
+    if (Math.abs(wheelImpulse) > 0.01) {
+      throttleDelta += wheelImpulse;
+      wheelImpulse *= 0.4;
+    }
+
+    const usingKeyboardSteer = pitch !== 0 || roll !== 0;
+    if (!usingKeyboardSteer && (mouseYokeEnabled || pointerActive)) {
+      const dead = 0.08;
+      const mx = Math.abs(pointerX) < dead ? 0 : (pointerX - Math.sign(pointerX) * dead) / (1 - dead);
+      const my = Math.abs(pointerY) < dead ? 0 : (pointerY - Math.sign(pointerY) * dead) / (1 - dead);
+      roll = clamp(mx * 1.15, -1, 1);
+      pitch = clamp(-my * 1.05, -1, 1);
+    }
+
+    return {
+      pitch: clamp(pitch, -1, 1),
+      roll: clamp(roll, -1, 1),
+      yaw: clamp(yaw, -1, 1),
+      throttleDelta: clamp(throttleDelta, -1.5, 1.5),
+      overboost: keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('Tab'),
+      brake: keys.has('Space') || keys.has('KeyB'),
+      mouseYoke: mouseYokeEnabled || pointerActive,
+      pointerX,
+      pointerY,
+    };
+  }
 
   return {
-    /**
-     * The steering vector for this step: keys win while held; otherwise a recently moved
-     * pointer steers toward itself (right and up positive), with a small dead zone.
-     */
-    read() {
-      let x = (held.right ? 1 : 0) - (held.left ? 1 : 0);
-      let y = (held.up ? 1 : 0) - (held.down ? 1 : 0);
-      if (x === 0 && y === 0 && pointerActive && performance.now() - pointerSeenAt < 4000) {
-        x = Math.abs(pointerX) > 0.08 ? Math.max(-1, Math.min(1, pointerX * 1.5)) : 0;
-        y = Math.abs(pointerY) > 0.08 ? Math.max(-1, Math.min(1, -pointerY * 1.5)) : 0;
-      }
-      return { x, y, boost: held.boost, brake: held.brake };
-    },
-    /** The one-shot presses since the last call, as ACTION_* flags. */
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
+    sample,
+    isMouseYoke: () => mouseYokeEnabled,
+    setMouseYoke: (v) => { mouseYokeEnabled = Boolean(v); },
   };
 }

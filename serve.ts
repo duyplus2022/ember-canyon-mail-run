@@ -60,6 +60,6 @@ createServer((request, response) => {
   });
   createReadStream(file).pipe(response);
 }).listen(port, '127.0.0.1', () => {
-  console.log(`Ember Canyon Mail Run: game/ is on http://localhost:${port}`);
-  console.log('Screenshot scenes: /?shot=start|play|land|end&seed=7');
+  console.log(`Ember Canyon Mail Run (3D WebGL): game/ is on http://localhost:${port}`);
+  console.log('Screenshot scenes: /?shot=cover|cockpit|action|landing&seed=7');
 });

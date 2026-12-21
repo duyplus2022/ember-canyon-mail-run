@@ -4,63 +4,57 @@
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/duyplus2022/ember-canyon-mail-run/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/duyplus2022/ember-canyon-mail-run/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 
-A chase-view flight game: pilot a vintage biplane mail courier down a winding
-river canyon at golden hour. Thread the gold delivery rings to build your
-combo, scoop up mail parcels and fuel cans, dodge rock pillars and dust
-devils — then line up on the runway strip at the end of each leg and put her
-down gently. Each leg shifts the light (golden hour, dusk, dawn), densifies
-the hazards, and from leg 2 the canyon wind starts pushing back. The whole
-flight is one seeded simulation: the same `?seed=` always flies the same
-canyon, which is what makes the staged screenshots repeatable.
+![Ember Canyon Mail Run Cover](screenshots/1-cover.jpg)
 
-## How to play
+A 3D WebGL vintage air-mail flight simulator built to run 100% offline in desktop Chrome with zero network requests. Pilot the **Ember Express Mk.II** crimson biplane through stratified Navajo sandstone river canyons across **4 distinct mission legs** (Golden Hour, High Noon Thermal Slalom, Stormfront Dusk Express, and Dawn Mesa Precision) plus Free Flight.
 
-- **Steer:** arrow keys or WASD, or move the mouse / drag on touch — the
-  plane banks and pitches toward your pointer.
-- **Boost:** hold Shift. **Brake:** hold Space. **Pause:** P. **Mute:** M.
-- Every leg starts with a takeoff roll. Thread a ring's centre for 100
-  points plus 25 per combo step; a mail parcel is worth 150, a fuel can
-  tops the tank up by 45.
-- Rock pillars cost 18 hull, dust devils 6 and shove you sideways, and
-  scraping the canyon wall grinds the hull down. At 0 hull — or 0 fuel —
-  the flight ends.
-- When the runway is 1,500 m out the approach begins: watch the glidepath
-  and alignment aids, keep the sink rate gentle, and touch down on the
-  strip. Perfect landings pay 500, Good 300, Rough 120 (and 10 hull).
-  The ground crew patches 30 hull and refills the tank between legs.
-- The HUD shows score, rings and parcels, a compass tape with heading, hull
-  and fuel bars, a guidance marker to the next ring, and a lit instrument
-  panel: airspeed and altimeter gauges, an artificial horizon, and digital
-  altitude, speed, heading and vertical-speed readouts.
-- Sound is synthesized live (engine, slipstream, ring chimes); press M to
-  mute. Your best score persists in the browser between sessions.
+Switch instantaneously (`C`) between a responsive golden-ratio **Chase View** (with animated control surfaces, spinning wood propeller, fluttering pilot scarf, wingtip condensation trails, and a backlit attitude instrument pod) and an **Illuminated 3D Cockpit View** featuring 6 live backlit warm-amber analog dials (Airspeed, Artificial Horizon, Altimeter, Heading Rose, VSI, Fuel/Throttle) and glowing annunciator lamps (`GEAR DN`, `FLAPS`, `BOOST`, `ON GLIDE`, `STALL`, `LOW FUEL`, `WIND`).
 
-## Run it
+| Illuminated 3D Cockpit & PAPI Approach | Stormfront Dusk Canyon Slalom | Rank S Mesa Strip 09 Debrief |
+| :---: | :---: | :---: |
+| ![Illuminated 3D Cockpit View](screenshots/2-cockpit.jpg) | ![Stormfront Dusk Action](screenshots/3-action.jpg) | ![Runway 09 Touchdown & Debrief](screenshots/4-landing.jpg) |
 
-The game is static files under `game/` — no build step, no network:
+## Flight Features
+
+- **Aerodynamic 6-DOF-Inspired Flight Model (`game/src/physics.js`):** Lift scales with airspeed², pitch energy exchange (climb trades speed, dives accelerate), 3-notch flaps (`UP` / `TO 15°` / `LDG 35°`) lowering stall speed for safe short-field approaches, coordinated bank-to-turn + rudder crabbing for crosswinds, overboost with engine heat management, and stall warnings.
+- **4 Mission Legs & Tactical Risk-Reward (`game/src/config.js`, `game/src/canyon.js`):**
+  1. **Leg 1 — Golden Hour Mail Run:** Thread brass delivery rings and natural sandstone arches, swoop low over the river to scoop air-mail pouches, land on elevated **Mesa Strip 09**.
+  2. **Leg 2 — High Noon Thermal Slalom:** Ride shimmering rising thermal updrafts to gain free altitude and save fuel, dodge swirling dust devils, and manage a 14 kt crosswind landing.
+  3. **Leg 3 — Stormfront Dusk Express:** Fly through slanted twilight storm rain and crosswinds, buzz canyon camp flare beacons for emergency mail drops, and follow runway rabbit strobes home.
+  4. **Leg 4 — Dawn Mesa Precision:** Navigate misty dawn gorges, balance fuel reserve against boost speed, and nail a Rank S touchdown graded by sink rate (FPM) and centerline alignment.
+- **Handcrafted 3D World & Outpost (`game/src/canyon.js`, `game/src/textures.js`):** Stratified procedural sandstone cliffs, animated sunlit river, natural stone arches, timber railway trestle bridges, desert pines and saguaro cacti, soaring canyon hawks, and an elevated Mesa Airstrip `09/27` with a timber mail hangar, blinking radio beacon tower, wind-reactive fabric windsock, approach strobes, and a real **4-lamp PAPI glideslope system** (White/Red).
+- **Offline Web Audio Soundscape (`game/src/audio.js`):** Synthesized radial piston engine rumble, speed- and bank-reactive slipstream wind rush, ascending combo brass chimes, parcel/fuel/thermal audio cues, stall klaxon, tire touchdown chirp, and mission fanfare.
+
+## Controls
+
+| Action | Keyboard / Mouse |
+| :--- | :--- |
+| **Pitch & Roll (Bank)** | `W/S`, `A/D`, `Arrow Keys`, or toggle **Mouse Yoke (`Y`)** / click-drag |
+| **Rudder (Crosswind Crab)** | `Q` / `E` |
+| **Throttle & Overboost** | `Shift` (increase / overboost), `Ctrl` (decrease), or **Mouse Wheel** |
+| **Airbrake & Wheel Brake** | `Space` or `B` |
+| **Flaps (UP / 15° / 35°)** | `F` |
+| **Camera (Chase / Cockpit / Cinema)** | `C` |
+| **Mission Select / Mode** | `1`–`4` (Legs 1–4), `V` (Campaign / Free Flight) |
+| **Pause / Mute / Restart** | `P` / `M` / `R` |
+
+## Run Locally
+
+Static files under `game/` — no build step, no external requests:
 
 ```sh
-node serve.ts        # then open http://localhost:8080
+node serve.ts        # open http://localhost:8080
 ```
 
-or serve `game/` with any static HTTP server and open `game/index.html`.
-Everything is drawn with Canvas 2D and all sound is synthesized with
-WebAudio; there are no image or audio assets. `?seed=N` fixes the canyon.
+Add `?seed=N` for a deterministic canyon layout, or `?shot=cover|cockpit|action|landing&seed=7` to inspect the staged screenshot scenes.
 
-## Entry program
+## Entry Program
 
-`main.ts` (Node 22) hands the game in: it copies `game/` and `screenshots/`
-to `/output` (`MAKEFUN_OUTPUT_DIR` outside the grader) and writes
-`/output/dossier.json` with the vendored make.fun library:
+`main.ts` (Node 22, standard library only) copies `game/` and `screenshots/` to `/output` (`MAKEFUN_OUTPUT_DIR` locally) and builds `/output/dossier.json` deterministically via `vendor/makefun-game.ts`:
 
 ```sh
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
-
-Screenshots in `screenshots/` are real renders of the game's own code,
-staged with `?shot=start|play|land|end` (see `shots.json`): the title over
-the canyon, a ring framed ahead mid-leg, the final approach with the strip
-and its glidepath lights in view, and the flight-over panel.
 
 ## License
 

@@ -1,103 +1,255 @@
-// Ember Canyon Mail Run — every tuning number, colour and leg palette in one place.
-// The playfield is a fixed 1280x720 logical area; the renderer scales it to the
-// window, so no rule below depends on the screen size. Distances in the world are
-// metres, speeds metres per second unless a name says knots or feet.
+// Ember Canyon Mail Run (3D WebGL Edition) — aerodynamic constants, 4 distinct mission sorties,
+// canyon lighting palettes, landing grading, and scoring configuration.
 
-export const FIELD = { width: 1280, height: 720 };
-
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
 export const STEP = 1 / 60;
+export const MS_TO_KNOTS = 1.94384;
+export const M_TO_FEET = 3.28084;
+export const MS_TO_FPM = 196.8504;
+export const BEST_KEY = 'ember-canyon-mail-run.v2.best';
 
-export const PLANE = {
-  cruiseSpeed: 54, // m/s, about 105 knots
-  boostSpeed: 82,
-  brakeSpeed: 33,
-  accel: 14, // m/s^2 toward the target speed
-  maxLateral: 30, // m/s sideways at full bank
-  maxClimb: 17, // m/s up or down at full pitch
-  startAltitude: 64, // metres above the river
-  ceiling: 190,
-  hull: 100,
-  fuel: 100,
-  fuelBurn: 0.34, // per second at cruise: a full tank covers roughly three legs
-  fuelBurnBoost: 0.8,
-  invulnerable: 1.2, // seconds of grace after a hit, so one pillar cannot drain the hull twice
-  stallSpeed: 26, // below this the nose drops on its own: the brake has a floor for a reason
+export const FLAP_SETTINGS = [
+  { label: 'UP', deg: 0, liftBonus: 0.0, dragAdd: 0.0, stallKnots: 48 },
+  { label: 'TO 15°', deg: 15, liftBonus: 0.24, dragAdd: 0.09, stallKnots: 41 },
+  { label: 'LDG 35°', deg: 35, liftBonus: 0.46, dragAdd: 0.22, stallKnots: 35 },
+];
+
+export const AERO = {
+  minSpeed: 16.0,         // m/s (~31 kt)
+  cruiseSpeed: 54.0,      // m/s (~105 kt)
+  maxThrottleSpeed: 70.0, // m/s (~136 kt)
+  overboostSpeed: 90.0,   // m/s (~175 kt)
+  rotationSpeed: 28.5,    // m/s (~55 kt) liftoff speed on runway
+  thrustAccel: 18.5,
+  overboostAccel: 26.0,
+  brakeDecel: 22.0,
+  wheelBrakeDecel: 19.0,
+  gravityEnergy: 12.5,    // speed exchange when climbing/diving
+  rollRate: 2.35,         // rad/s
+  pitchRate: 1.55,        // rad/s
+  yawRate: 0.92,          // rad/s rudder authority
+  maxBank: 1.08,          // ~62 deg max bank angle
+  maxPitch: 0.62,         // ~35 deg max climb/dive
+  bankTurnGain: 0.62,     // coordinated turn rate from bank angle
+  maxLateralSpeed: 38.0,
+  ceiling: 185.0,
+  minRiverClearance: 2.2,
+  hullMax: 100,
+  fuelMax: 100,
+  fuelBurnIdle: 0.14,
+  fuelBurnCruise: 0.34,
+  fuelBurnBoost: 0.88,
+  heatBuildRate: 0.28,
+  heatCoolRate: 0.20,
+  invulnerableSec: 1.15,
 };
 
-export const LEG = {
-  length: 9200, // metres from takeoff to the runway threshold: about three minutes a leg
-  approachFrom: 1500, // metres before the threshold where the approach phase begins
-  runwayLength: 560,
-  runwayHalfWidth: 17, // metres either side of the centreline that still counts as on the strip
-  repairOnLanding: 30, // hull patched between legs
+export const CANYON = {
+  baseHalfWidth: 82,
+  wallHeight: 148,
+  mesaTopHeight: 165,
+  riverHalfWidth: 23,
+  waterLevel: 0.0,
+  runwayElevation: 12.0,
+  runwayLength: 420,
+  runwayWidth: 32,
+  runwayHalfWidth: 16,
+  approachStartDist: 1450,
+  papiDistFromThreshold: 62,
+  glideslopeDeg: 4.2,
 };
 
 export const SCORE = {
-  ring: 100,
-  ringComboStep: 25,
-  parcel: 150,
-  fuel: 25,
-  landingPerfect: 500,
-  landingGood: 300,
-  landingRough: 120,
+  ringBase: 150,
+  ringComboStep: 40,
+  archBonus: 250,
+  parcel: 200,
+  dropZone: 300,
+  fuelPickup: 60,
+  thermalRide: 80,
+  landingPerfect: 800,
+  landingGood: 500,
+  landingRough: 200,
+  fuelRemainingMult: 5,
+  hullRemainingMult: 4,
 };
 
 export const DAMAGE = {
-  pillar: 18,
-  dust: 6,
-  wallScrapePerSecond: 9,
-  roughLanding: 10,
+  pillar: 22,
+  archClip: 18,
+  dustDevil: 6,
+  wallScrapePerSec: 12,
+  roughLanding: 12,
 };
 
-export const ENTITY = {
-  poolSize: 96,
-  spawnAhead: 2600, // metres of world kept populated ahead of the plane
-  spawnGapMin: 230,
-  spawnGapMax: 400,
-  ringRadius: 17, // metres from the ring centre that still counts as threaded
-  collectRadius: 11,
+export const ENTITY_KINDS = {
+  RING: 0,
+  PILLAR: 1,
+  PARCEL: 2,
+  FUEL: 3,
+  DUST: 4,
+  THERMAL: 5,
+  ARCH: 6,
+  BRIDGE: 7,
+  CAMP: 8,
 };
 
-export const KIND_RING = 0;
-export const KIND_PILLAR = 1;
-export const KIND_PARCEL = 2;
-export const KIND_FUEL = 3;
-export const KIND_DUST = 4;
+export const CAMERA_MODES = ['chase', 'cockpit', 'cinema'];
 
-/** Sky and rock palettes, one per leg phase: golden hour, dusk, then dawn again. */
-export const PALETTES = [
+export const MISSIONS = [
   {
-    name: 'Golden hour',
-    skyTop: '#2e4a7a', skyMid: '#7a6a9e', skyLow: '#e8956d', sun: '#ffd98a',
-    mesa: '#5d4a6e', wallFar: '#8a5a4a', wallNear: '#b06a44', strata: '#c97e52',
-    bank: '#a9744f', river: '#3f7f9e', riverLight: '#7fc4d8',
-    cloud: 'rgba(255,214,178,0.85)', panel: '#1d2436', text: '#f4ead8', muted: '#c9b896',
-    accent: '#ffb454', good: '#7dd87d', bad: '#ff7a6b',
+    id: 0,
+    code: 'LEG 1',
+    name: 'Golden Hour Mail Run',
+    shortDesc: 'Thread brass rings & stone arches down Ember Gorge, scoop river mail, land on Mesa Strip 09.',
+    length: 4800,
+    windX: 1.8,
+    windGust: 0.9,
+    hazardScale: 0.85,
+    rainIntensity: 0.0,
+    hasThermals: true,
+    hasCamps: false,
+    seedOffset: 101,
+    palette: {
+      name: 'Golden Hour',
+      skyZenith: '#1d2d56',
+      skyMid: '#7d4d68',
+      skyHorizon: '#f29b58',
+      sunColor: '#ffe39c',
+      sunGlow: '#ffad54',
+      fogColor: '#d9885c',
+      fogDensity: 0.00072,
+      hemiSky: '#ffd7a8',
+      hemiGround: '#59332a',
+      dirLight: '#ffcf86',
+      dirIntensity: 1.48,
+      ambientIntensity: 0.56,
+      sandstoneA: '#ba5d38',
+      sandstoneB: '#8e3d28',
+      sandstoneC: '#d8894c',
+      sandstoneBand: '#6b2c23',
+      riverDeep: '#1d5d7a',
+      riverShallow: '#4896b0',
+      cloudColor: '#ffd8b0',
+      hudAccent: '#ffb84d',
+      hudGlass: 'rgba(18, 20, 31, 0.72)',
+      hudBorder: 'rgba(255, 184, 77, 0.55)',
+    },
   },
   {
-    name: 'Dusk',
-    skyTop: '#141c3d', skyMid: '#3c2f5e', skyLow: '#b0526b', sun: '#ff9d7a',
-    mesa: '#33294d', wallFar: '#5e3d4d', wallNear: '#7d4a52', strata: '#96605c',
-    bank: '#6e4a4a', river: '#2c4f74', riverLight: '#5d8fb8',
-    cloud: 'rgba(214,178,214,0.7)', panel: '#161b2e', text: '#efe6f2', muted: '#b3a3c4',
-    accent: '#ff9d6b', good: '#7dd87d', bad: '#ff7a6b',
+    id: 1,
+    code: 'LEG 2',
+    name: 'High Noon Thermal Slalom',
+    shortDesc: 'Ride rising canyon thermals to conserve fuel, dodge swirling dust devils, master a crosswind landing.',
+    length: 5400,
+    windX: 7.4,
+    windGust: 3.0,
+    hazardScale: 1.05,
+    rainIntensity: 0.0,
+    hasThermals: true,
+    hasCamps: false,
+    seedOffset: 217,
+    palette: {
+      name: 'High Noon',
+      skyZenith: '#1f5596',
+      skyMid: '#5897c8',
+      skyHorizon: '#e8c499',
+      sunColor: '#fff7d6',
+      sunGlow: '#ffd485',
+      fogColor: '#d4b594',
+      fogDensity: 0.00058,
+      hemiSky: '#e8f3ff',
+      hemiGround: '#7a482d',
+      dirLight: '#fff0cc',
+      dirIntensity: 1.62,
+      ambientIntensity: 0.65,
+      sandstoneA: '#c96f3e',
+      sandstoneB: '#994827',
+      sandstoneC: '#e2a162',
+      sandstoneBand: '#723520',
+      riverDeep: '#196e8c',
+      riverShallow: '#54b2c7',
+      cloudColor: '#fff6ea',
+      hudAccent: '#ffca57',
+      hudGlass: 'rgba(16, 24, 38, 0.72)',
+      hudBorder: 'rgba(255, 202, 87, 0.55)',
+    },
   },
   {
-    name: 'Dawn',
-    skyTop: '#3a5f8a', skyMid: '#8a9ec4', skyLow: '#f2c184', sun: '#ffe9a8',
-    mesa: '#5a5f7e', wallFar: '#96755a', wallNear: '#bd855c', strata: '#d49a68',
-    bank: '#b98a5e', river: '#4a8fa8', riverLight: '#94d2e0',
-    cloud: 'rgba(255,240,214,0.9)', panel: '#1d2436', text: '#f6efdc', muted: '#cbbd9a',
-    accent: '#ffb454', good: '#7dd87d', bad: '#ff7a6b',
+    id: 2,
+    code: 'LEG 3',
+    name: 'Stormfront Dusk Express',
+    shortDesc: 'Race twilight storm squalls, buzz canyon camps for emergency mail drops, follow lit runway beacons home.',
+    length: 5800,
+    windX: -9.2,
+    windGust: 4.2,
+    hazardScale: 1.25,
+    rainIntensity: 0.78,
+    hasThermals: false,
+    hasCamps: true,
+    seedOffset: 389,
+    palette: {
+      name: 'Stormfront Dusk',
+      skyZenith: '#0f132e',
+      skyMid: '#37244c',
+      skyHorizon: '#b94e5a',
+      sunColor: '#ff8a63',
+      sunGlow: '#d94854',
+      fogColor: '#5c3148',
+      fogDensity: 0.00086,
+      hemiSky: '#a87ab8',
+      hemiGround: '#2f1a24',
+      dirLight: '#ff9c6e',
+      dirIntensity: 1.25,
+      ambientIntensity: 0.50,
+      sandstoneA: '#853c3d',
+      sandstoneB: '#542430',
+      sandstoneC: '#b05d4e',
+      sandstoneBand: '#391826',
+      riverDeep: '#172e4d',
+      riverShallow: '#396285',
+      cloudColor: '#8d5b7a',
+      hudAccent: '#ff9654',
+      hudGlass: 'rgba(15, 14, 28, 0.76)',
+      hudBorder: 'rgba(255, 150, 84, 0.58)',
+    },
+  },
+  {
+    id: 3,
+    code: 'LEG 4',
+    name: 'Dawn Mesa Precision',
+    shortDesc: 'Thread misty dawn stone arches, balance speed and fuel reserves, nail an S-rank precision touchdown.',
+    length: 6200,
+    windX: 5.5,
+    windGust: 2.2,
+    hazardScale: 1.32,
+    rainIntensity: 0.0,
+    hasThermals: true,
+    hasCamps: true,
+    seedOffset: 547,
+    palette: {
+      name: 'Dawn Mist',
+      skyZenith: '#233b66',
+      skyMid: '#6b7ea8',
+      skyHorizon: '#f2c794',
+      sunColor: '#fff1c4',
+      sunGlow: '#ffc987',
+      fogColor: '#cfa98e',
+      fogDensity: 0.00078,
+      hemiSky: '#ffe7cc',
+      hemiGround: '#4c3534',
+      dirLight: '#ffe0a8',
+      dirIntensity: 1.42,
+      ambientIntensity: 0.60,
+      sandstoneA: '#b86c48',
+      sandstoneB: '#854635',
+      sandstoneC: '#d99c6c',
+      sandstoneBand: '#5e2e29',
+      riverDeep: '#24627c',
+      riverShallow: '#68b0c4',
+      cloudColor: '#ffecd6',
+      hudAccent: '#ffd166',
+      hudGlass: 'rgba(18, 24, 38, 0.72)',
+      hudBorder: 'rgba(255, 209, 102, 0.55)',
+    },
   },
 ];
-
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-
-/** Where the best score is kept between visits (this browser only). */
-export const BEST_KEY = 'ember-canyon-mail-run.best';
-
-/** Metres per second to knots, and metres to feet, for the instruments. */
-export const MS_TO_KNOTS = 1.94384;
-export const M_TO_FEET = 3.28084;
